@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import path from 'path';
+import mongoose from 'mongoose';
 import { VideoModel } from '../../models/video.model';
 import { queueAudioExtractionJob } from '../../queues/video-processing.queue';
 import { TranscriptModel } from '../../models/transcript.model';
@@ -66,13 +67,17 @@ export async function handleGetVideoStatus(req: Request, res: Response) {
  */
 export async function handleSearchVideo(req: Request, res: Response) {
   const { query } = req.body;
-  
-  if (!query || typeof query !== 'string') {
+
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid video ID' });
+  }
+
+  if (!query || typeof query !== 'string' || !query.trim()) {
     return res.status(400).json({ error: 'A "query" string is required' });
   }
 
   try {
-    const results = await searchVideoTranscript(req.params.id, query);
+    const results = await searchVideoTranscript(req.params.id, query.trim());
     return res.status(200).json({ results });
   } catch (error: any) {
     console.error(`[search-controller] Error executing vector search: ${error.message}`);

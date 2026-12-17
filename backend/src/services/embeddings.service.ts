@@ -1,25 +1,36 @@
 import { pipeline, FeatureExtractionPipeline } from '@xenova/transformers';
 
 let embedder: FeatureExtractionPipeline | null = null;
+let embedderPromise: Promise<FeatureExtractionPipeline> | null = null;
 
 /**
- * Lazily loads the embedding model on first call, then reuses it.git add backend/src/services/embeddings.service.ts
+ * Lazily loads the embedding model on first call, then reuses it.
+ * Deduplicates concurrent initialization calls and resets on error so retries can succeed.
  */
 async function getEmbedder(): Promise<FeatureExtractionPipeline> {
-  if (!embedder) {
-    console.log('[embeddings] loading space-efficient all-MiniLM-L6-v2 model...');
-    
-    embedder = (await pipeline(
-      'feature-extraction', 
-      'Xenova/all-MiniLM-L6-v2',
-      { 
-        quantized: true 
-      }
-    )) as FeatureExtractionPipeline;
-    
-    console.log('[embeddings] model loaded and cached safely in memory');
+  if (embedder) {
+    return embedder;
   }
-  return embedder;
+
+  if (!embedderPromise) {
+    console.log('[embeddings] loading space-efficient all-MiniLM-L6-v2 model...');
+    embedderPromise = (
+      pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', {
+        quantized: true,
+      }) as Promise<FeatureExtractionPipeline>
+    )
+      .then((loaded) => {
+        embedder = loaded;
+        console.log('[embeddings] model loaded and cached safely in memory');
+        return loaded;
+      })
+      .catch((err) => {
+        embedderPromise = null;
+        throw err;
+      });
+  }
+
+  return embedderPromise;
 }
 
 /**
